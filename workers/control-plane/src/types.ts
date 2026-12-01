@@ -10,5 +10,12 @@ export interface AdjudicationEnv {
   PUBLIC_BASE_URL?: string;
   INTERNAL_AUTH_MODE?: "legacy" | "sessions";
   RUNNER_TOKEN?: string;
+  RUNNER_WAKE_QUEUE?: Queue<RunnerWakeMessage>;
   ASSETS: Fetcher;
+}
+
+export interface RunnerWakeMessage {
+  job_id?: string;
+  job_type: "sampling" | "evaluation" | "continuation";
+  queued_at: string;
 }

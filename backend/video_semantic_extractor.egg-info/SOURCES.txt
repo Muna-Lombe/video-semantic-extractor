@@ -20,6 +20,7 @@ video_semantic_extractor/__init__.py
 video_semantic_extractor/api.py
 video_semantic_extractor/cli.py
 video_semantic_extractor/managed_manifest.py
+video_semantic_extractor/media_download.py
 video_semantic_extractor/pipeline.py
 video_semantic_extractor/sampling_runner.py
 video_semantic_extractor/schema.py

@@ -25,7 +25,17 @@ binding = "CONTROL_PLANE"
 service = "video-semantic-extractor"
 
 [triggers]
-crons = ["* * * * *"]
+crons = ["*/15 * * * *"]
+
+[[queues.producers]]
+binding = "RUNNER_WAKE_QUEUE"
+queue = "video-semantic-extractor-runner-wake"
+
+[[queues.consumers]]
+queue = "video-semantic-extractor-runner-wake"
+max_batch_size = 10
+max_batch_timeout = 5
+max_retries = 3
 
 [[migrations]]
 tag = "v1"

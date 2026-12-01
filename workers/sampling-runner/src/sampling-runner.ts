@@ -6,13 +6,20 @@ interface SamplingRunnerEnv extends RunnerControlEnv {
   SAMPLING_CONTAINER: DurableObjectNamespace;
   CONTROL_PLANE: Fetcher;
   RUNNER_TOKEN: string;
+  RUNNER_WAKE_QUEUE: Queue<RunnerWakeMessage>;
+}
+
+interface RunnerWakeMessage {
+  job_id?: string;
+  job_type: "sampling" | "evaluation" | "continuation";
+  queued_at: string;
 }
 
 export { ContainerProxy };
 
 export class SamplingRunnerContainer extends Container<SamplingRunnerEnv> {
   defaultPort = 8000;
-  sleepAfter = "10m";
+  sleepAfter = "2m";
   enableInternet = true;
 
   static {
@@ -23,18 +30,23 @@ export class SamplingRunnerContainer extends Container<SamplingRunnerEnv> {
   }
 }
 
-async function dispatch(env: SamplingRunnerEnv): Promise<Response> {
+export async function dispatch(env: SamplingRunnerEnv): Promise<Response> {
   const container = env.SAMPLING_CONTAINER.getByName("sampling-runner");
   const startedAt = Date.now();
   console.log({ event: "sampling_runner_dispatch_started" });
   try {
-    const response = await container.fetch(new Request("http://container/run-once", { method: "POST" }));
+    const response = await container.fetch(new Request("http://container/drain", { method: "POST" }));
     console.log({
       event: "sampling_runner_dispatch_completed",
       status: response.status,
       duration_ms: Date.now() - startedAt,
     });
     if (!response.ok) throw new Error(`sampling runner dispatch failed (${response.status})`);
+    const result = await response.clone().json<{ needs_wake?: boolean }>();
+    if (result.needs_wake) {
+      await env.RUNNER_WAKE_QUEUE.send({ job_type: "continuation", queued_at: new Date().toISOString() });
+      console.log({ event: "sampling_runner_continuation_enqueued" });
+    }
     return response;
   } catch (error) {
     console.error({
@@ -56,4 +68,16 @@ export default {
   async scheduled(_controller: ScheduledController, env: SamplingRunnerEnv, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(dispatch(env));
   },
-} satisfies ExportedHandler<SamplingRunnerEnv>;
+  async queue(batch: MessageBatch<RunnerWakeMessage>, env: SamplingRunnerEnv): Promise<void> {
+    const queuedTimes = batch.messages
+      .map((message) => Date.parse(message.body.queued_at))
+      .filter((timestamp) => Number.isFinite(timestamp));
+    console.log({
+      event: "sampling_runner_wake_batch_received",
+      message_count: batch.messages.length,
+      oldest_message_age_ms: queuedTimes.length ? Date.now() - Math.min(...queuedTimes) : undefined,
+    });
+    // Await directly so a failed dispatch fails the Queue batch and is retried.
+    await dispatch(env);
+  },
+} satisfies ExportedHandler<SamplingRunnerEnv, RunnerWakeMessage>;
