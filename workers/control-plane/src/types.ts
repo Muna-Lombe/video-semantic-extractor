@@ -10,7 +10,7 @@ export interface AdjudicationEnv {
   PUBLIC_BASE_URL?: string;
   INTERNAL_AUTH_MODE?: "legacy" | "sessions";
   RUNNER_TOKEN?: string;
-  RUNNER_WAKE_QUEUE?: Queue<RunnerWakeMessage>;
+  video_semantic_extractor_runner_wake?: Queue<RunnerWakeMessage>;
   ASSETS: Fetcher;
 }
 

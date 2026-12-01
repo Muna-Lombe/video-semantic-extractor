@@ -6,7 +6,7 @@ interface SamplingRunnerEnv extends RunnerControlEnv {
   SAMPLING_CONTAINER: DurableObjectNamespace;
   CONTROL_PLANE: Fetcher;
   RUNNER_TOKEN: string;
-  RUNNER_WAKE_QUEUE: Queue<RunnerWakeMessage>;
+  video_semantic_extractor_runner_wake: Queue<RunnerWakeMessage>;
 }
 
 interface RunnerWakeMessage {
@@ -42,10 +42,15 @@ export async function dispatch(env: SamplingRunnerEnv): Promise<Response> {
       duration_ms: Date.now() - startedAt,
     });
     if (!response.ok) throw new Error(`sampling runner dispatch failed (${response.status})`);
-    const result = await response.clone().json<{ needs_wake?: boolean }>();
+    const result = await response.clone().json<{ needs_wake?: boolean; status?: string }>();
     if (result.needs_wake) {
-      await env.RUNNER_WAKE_QUEUE.send({ job_type: "continuation", queued_at: new Date().toISOString() });
-      console.log({ event: "sampling_runner_continuation_enqueued" });
+      const message = { job_type: "continuation" as const, queued_at: new Date().toISOString() };
+      if (result.status === "busy") {
+        await env.video_semantic_extractor_runner_wake.send(message, { delaySeconds: 30 });
+      } else {
+        await env.video_semantic_extractor_runner_wake.send(message);
+      }
+      console.log({ event: "sampling_runner_continuation_enqueued", delayed: result.status === "busy" });
     }
     return response;
   } catch (error) {

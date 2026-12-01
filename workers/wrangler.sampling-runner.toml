@@ -28,7 +28,7 @@ service = "video-semantic-extractor"
 crons = ["*/15 * * * *"]
 
 [[queues.producers]]
-binding = "RUNNER_WAKE_QUEUE"
+binding = "video_semantic_extractor_runner_wake"
 queue = "video-semantic-extractor-runner-wake"
 
 [[queues.consumers]]

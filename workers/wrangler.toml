@@ -53,5 +53,5 @@ database_id = "77adb815-acc2-47b2-a671-52df5f78e388"
 migrations_dir = "control-plane/migrations/dataset"
 
 [[queues.producers]]
-binding = "RUNNER_WAKE_QUEUE"
+binding = "video_semantic_extractor_runner_wake"
 queue = "video-semantic-extractor-runner-wake"

@@ -6,7 +6,7 @@ import type { AdjudicationEnv } from "./types";
 describe("runner wake notifications", () => {
   it("reports a successfully enqueued wake hint", async () => {
     const send = vi.fn(async () => undefined);
-    const env = { RUNNER_WAKE_QUEUE: { send } } as unknown as AdjudicationEnv;
+    const env = { video_semantic_extractor_runner_wake: { send } } as unknown as AdjudicationEnv;
     const message = { job_id: "job_1", job_type: "sampling" as const, queued_at: "2026-12-01T00:00:00.000Z" };
 
     await expect(wakeRunner(env, message)).resolves.toBe(true);
@@ -14,7 +14,7 @@ describe("runner wake notifications", () => {
   });
 
   it("does not fail the durable request when notification delivery fails", async () => {
-    const env = { RUNNER_WAKE_QUEUE: { send: vi.fn(async () => { throw new Error("queue unavailable"); }) } } as unknown as AdjudicationEnv;
+    const env = { video_semantic_extractor_runner_wake: { send: vi.fn(async () => { throw new Error("queue unavailable"); }) } } as unknown as AdjudicationEnv;
 
     await expect(wakeRunner(env, { job_id: "job_2", job_type: "evaluation", queued_at: "2026-12-01T00:00:00.000Z" })).resolves.toBe(false);
   });

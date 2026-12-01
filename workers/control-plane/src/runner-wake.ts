@@ -5,9 +5,9 @@ export async function wakeRunner(
   env: AdjudicationEnv,
   message: RunnerWakeMessage,
 ): Promise<boolean> {
-  if (!env.RUNNER_WAKE_QUEUE) return false;
+  if (!env.video_semantic_extractor_runner_wake) return false;
   try {
-    await env.RUNNER_WAKE_QUEUE.send(message);
+    await env.video_semantic_extractor_runner_wake.send(message);
     console.log({ event: "runner_wake_enqueued", job_id: message.job_id, job_type: message.job_type });
     return true;
   } catch (error) {

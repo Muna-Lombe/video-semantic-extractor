@@ -100,7 +100,7 @@ class MemoryD1 {
 }
 
 function environment(controlDatabase = new MemoryD1(), datasetDatabase = new MemoryD1(), artifactBucket: R2Bucket = {} as R2Bucket, wakeQueue?: Queue): AdjudicationEnv {
-  return { CONTROL_DB: controlDatabase as unknown as D1Database, DATASET_DB: datasetDatabase as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: artifactBucket, ADMIN_TOKEN: "admin-secret", ASSETS: {} as Fetcher, RUNNER_WAKE_QUEUE: wakeQueue as AdjudicationEnv["RUNNER_WAKE_QUEUE"] };
+  return { CONTROL_DB: controlDatabase as unknown as D1Database, DATASET_DB: datasetDatabase as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: artifactBucket, ADMIN_TOKEN: "admin-secret", ASSETS: {} as Fetcher, video_semantic_extractor_runner_wake: wakeQueue as AdjudicationEnv["video_semantic_extractor_runner_wake"] };
 }
 
 function request(path: string, method = "GET", payload?: unknown, token = "admin-secret") {

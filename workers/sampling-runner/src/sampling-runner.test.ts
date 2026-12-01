@@ -24,7 +24,7 @@ describe("sampling runner worker", () => {
     const fetch = vi.fn(async (_request: Request) => Response.json({ status: "drained", processed: 5, needs_wake: true }));
     const env = {
       SAMPLING_CONTAINER: { getByName: vi.fn(() => ({ fetch })) },
-      RUNNER_WAKE_QUEUE: { send },
+      video_semantic_extractor_runner_wake: { send },
     } as any;
 
     const response = await dispatch(env);
@@ -32,5 +32,19 @@ describe("sampling runner worker", () => {
     expect(response.ok).toBe(true);
     expect(new URL(fetch.mock.calls[0][0].url).pathname).toBe("/drain");
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ job_type: "continuation" }));
+  });
+
+  it("delays continuation wakes while another drain is busy", async () => {
+    const send = vi.fn(async () => undefined);
+    const fetch = vi.fn(async (_request: Request) => Response.json({ status: "busy", processed: 0, needs_wake: true }));
+    const env = {
+      SAMPLING_CONTAINER: { getByName: vi.fn(() => ({ fetch })) },
+      video_semantic_extractor_runner_wake: { send },
+    } as any;
+
+    await dispatch(env);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ job_type: "continuation" }), { delaySeconds: 30 });
   });
 });
