@@ -18,6 +18,7 @@ import { handleOperations } from "./operations";
 import { SAMPLE_LIBRARY, selectSamples, verifySampleSelection } from "./sample-library";
 import { publicMediaUrl, probeMedia } from "./media-preflight";
 import { REFERENCE_BENCHMARKS } from "./reference-benchmarks";
+import { wakeRunner } from "./runner-wake";
 
 type JsonRecord = Record<string, unknown>;
 type DatasetStatus = "draft" | "ready" | "active" | "archived";
@@ -224,7 +225,8 @@ async function createSamplingJob(request: Request, env: AdjudicationEnv): Promis
     if (!existing) throw cause;
     return idempotentResponse(existing);
   }
-  return json({ data: { id: jobId, type: "sampling", status: "queued", input, progress: null, output: null, error_message: null, attempt_count: 0, max_attempts: maxAttempts, lease_owner: null, lease_expires_at: null, heartbeat_at: null, cancellation_requested_at: null, created_at: now, started_at: null, completed_at: null, updated_at: now }, meta: { execution_scheduled: false, runner: "external" } }, 202);
+  const executionScheduled = await wakeRunner(env, { job_id: jobId, job_type: "sampling", queued_at: now });
+  return json({ data: { id: jobId, type: "sampling", status: "queued", input, progress: null, output: null, error_message: null, attempt_count: 0, max_attempts: maxAttempts, lease_owner: null, lease_expires_at: null, heartbeat_at: null, cancellation_requested_at: null, created_at: now, started_at: null, completed_at: null, updated_at: now }, meta: { execution_scheduled: executionScheduled, runner: "external" } }, 202);
 }
 
 async function listSamplingJobs(url: URL, env: AdjudicationEnv): Promise<Response> {

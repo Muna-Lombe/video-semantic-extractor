@@ -102,16 +102,18 @@ do not point the runner at the public `workers.dev` hostname. The binding direct
 is runner to control plane: `env.CONTROL_PLANE.fetch()` privately invokes the
 existing Worker. The runner credential still applies at the API boundary because
 private routing and authorization solve different problems. A control-plane-to-
-runner binding is unnecessary for the polling design; a queue can later provide
-prompt wake-ups without replacing atomic claims.
+runner binding remains unnecessary: the shared Queue provides advisory wake-ups
+without replacing atomic claims.
 
 The runner implementation is in `backend/video_semantic_extractor/sampling_runner.py`,
 its image is defined by `deployments/SamplingRunner.Dockerfile`, and its Worker is
-configured by `workers/wrangler.sampling-runner.toml`. Deploy the
-control-plane Worker and its migrations first. Then set the runner Worker's copy of
-the same `RUNNER_TOKEN` and deploy it:
+configured by `workers/wrangler.sampling-runner.toml`. Create the shared advisory
+wake Queue before deploying either Worker configuration, then deploy the control
+plane and its migrations. Finally, set the runner Worker's copy of the same
+`RUNNER_TOKEN` and deploy it:
 
 ```bash
+npx wrangler queues create video-semantic-extractor-runner-wake
 npx wrangler secret put RUNNER_TOKEN \
   --config workers/wrangler.sampling-runner.toml
 cd workers
@@ -123,9 +125,11 @@ The image does not need to be built, tagged, or pushed separately. From the
 `../deployments/SamplingRunner.Dockerfile`, uses `..` as the build context so the
 Dockerfile can copy `backend/`, and publishes the resulting immutable image as part
 of deployment. Do not replace the Dockerfile path with a mutable `:latest` registry
-reference, which Cloudflare rejects when creating a Container application. The cron
-trigger invokes one guarded `/run-once` execution each minute. The Container claims
-at most one job per invocation, rejects concurrent work as `busy`, downloads sources
+reference, which Cloudflare rejects when creating a Container application. Sampling
+and evaluation creation enqueue wake hints after their D1 records commit. The runner
+drains a bounded burst per wake, queues a continuation when it reaches that bound,
+and uses a 15-minute cron only to recover lost notifications. The Container rejects
+concurrent work as `busy`, downloads sources
 with the existing SSRF and size protections, maintains a heartbeat thread, uploads
 checksum-bound frames, and finalizes `frame-set-manifest.v1`. The runner and
 control plane are deployed, and a production sampling run completed through

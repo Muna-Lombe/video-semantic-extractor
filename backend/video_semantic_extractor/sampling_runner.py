@@ -23,7 +23,8 @@ import cv2
 import requests
 from fastapi import FastAPI, HTTPException
 
-from .api import _setting_int, download_video
+from .media_download import download_video
+from .media_download import setting_int as _setting_int
 from .pipeline import (
     ExtractionError,
     FrameCandidate,
@@ -425,6 +426,48 @@ def create_runner_app(executor: Executor | None = None) -> FastAPI:
         except (ExtractionError, RunnerError, requests.RequestException, ValueError) as exc:
             _log_event(
                 "sampling_runner_execution_failed",
+                duration_ms=round((time.monotonic() - started_at) * 1000),
+                error_type=type(exc).__name__,
+            )
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        finally:
+            execution_lock.release()
+
+    @app.post("/drain")
+    def drain() -> dict[str, Any]:
+        if not execution_lock.acquire(blocking=False):
+            _log_event("sampling_runner_busy")
+            return {"status": "busy", "processed": 0, "needs_wake": True}
+        max_jobs = _setting_int("RUNNER_DRAIN_MAX_JOBS", 5)
+        max_seconds = _setting_int("RUNNER_DRAIN_MAX_SECONDS", 540)
+        started_at = time.monotonic()
+        results: list[dict[str, Any]] = []
+        stopped_reason = "idle"
+        _log_event("sampling_runner_drain_started", max_jobs=max_jobs, max_seconds=max_seconds)
+        try:
+            while len(results) < max_jobs:
+                if results and time.monotonic() - started_at >= max_seconds:
+                    stopped_reason = "time_limit"
+                    break
+                result = runner.run_once()
+                if result.get("status") == "idle":
+                    break
+                results.append(result)
+            else:
+                stopped_reason = "job_limit"
+            response = {
+                "status": "drained",
+                "processed": len(results),
+                "stopped_reason": stopped_reason,
+                "needs_wake": stopped_reason != "idle",
+                "duration_ms": round((time.monotonic() - started_at) * 1000),
+            }
+            _log_event("sampling_runner_drain_completed", **response)
+            return response
+        except (ExtractionError, RunnerError, requests.RequestException, ValueError) as exc:
+            _log_event(
+                "sampling_runner_drain_failed",
+                processed=len(results),
                 duration_ms=round((time.monotonic() - started_at) * 1000),
                 error_type=type(exc).__name__,
             )

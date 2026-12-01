@@ -55,6 +55,46 @@ def test_runner_health_and_single_dispatch() -> None:
     assert runner.calls == 1
 
 
+def test_runner_drain_processes_a_burst_until_idle(monkeypatch) -> None:
+    class BurstRunner:
+        def __init__(self) -> None:
+            self.results = [
+                {"status": "succeeded", "job_id": "job_1"},
+                {"status": "succeeded", "job_id": "job_2"},
+                {"status": "idle"},
+            ]
+
+        def run_once(self) -> dict[str, str]:
+            return self.results.pop(0)
+
+    monkeypatch.setenv("RUNNER_DRAIN_MAX_JOBS", "5")
+    app = create_runner_app(BurstRunner())
+    endpoints = {route.path: route.endpoint for route in app.routes if hasattr(route, "endpoint")}
+
+    result = endpoints["/drain"]()
+
+    assert result["status"] == "drained"
+    assert result["processed"] == 2
+    assert result["stopped_reason"] == "idle"
+    assert result["needs_wake"] is False
+
+
+def test_runner_drain_requests_continuation_at_job_limit(monkeypatch) -> None:
+    class BusyRunner:
+        def run_once(self) -> dict[str, str]:
+            return {"status": "succeeded", "job_id": "job"}
+
+    monkeypatch.setenv("RUNNER_DRAIN_MAX_JOBS", "2")
+    app = create_runner_app(BusyRunner())
+    endpoints = {route.path: route.endpoint for route in app.routes if hasattr(route, "endpoint")}
+
+    result = endpoints["/drain"]()
+
+    assert result["processed"] == 2
+    assert result["stopped_reason"] == "job_limit"
+    assert result["needs_wake"] is True
+
+
 def test_runner_uploads_frames_and_finalizes_manifest(monkeypatch) -> None:
     class FakeControl:
         manifest = None

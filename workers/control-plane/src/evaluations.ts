@@ -6,6 +6,7 @@ import { sha256Hex } from "./artifact-pipeline";
 import { evaluationInputArtifact, evaluationInputPlan } from "./job-lifecycle";
 import { verifiedArtifact, GovernanceError } from "./release-governance";
 import { EVALUATION_IMPLEMENTATION_VERSION } from "./engine-versions";
+import { wakeRunner } from "./runner-wake";
 
 type Row = Record<string, any>;
 const BASE = "/api/internal/v1/evaluations";
@@ -180,7 +181,8 @@ async function createRun(request: Request, env: AdjudicationEnv, actor: Internal
   }
   const created = await env.CONTROL_DB.prepare(`${RUN_SELECT} WHERE r.id = ?`).bind(runId).first<Row>();
   if (!created) fail("evaluation run was not persisted", 500);
-  return json({ data: runRow(created), meta: { execution_scheduled: false, runner: "evaluation-runner" } }, 202);
+  const executionScheduled = await wakeRunner(env, { job_id: jobId, job_type: "evaluation", queued_at: timestamp });
+  return json({ data: runRow(created), meta: { execution_scheduled: executionScheduled, runner: "evaluation-runner" } }, 202);
 }
 
 export async function handleEvaluations(request: Request, env: AdjudicationEnv, actor: InternalActor): Promise<Response | null> {

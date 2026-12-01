@@ -152,8 +152,8 @@ class MemoryDatasetStatement {
 function job(overrides: Row = {}): Row {
   return { id: "job_1", job_type: "sampling", status: "queued", input_json: "{}", progress_json: null, output_json: null, error_message: null, attempt_count: 0, max_attempts: 3, created_at: "2026-10-02T00:00:00.000Z", started_at: null, completed_at: null, updated_at: "2026-10-02T00:00:00.000Z", cancellation_requested_at: null, ...overrides };
 }
-function environment(database = new MemoryJobs()): AdjudicationEnv {
-  return { CONTROL_DB: database as unknown as D1Database, DATASET_DB: { prepare: (sql: string) => new MemoryDatasetStatement(sql) } as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: {} as R2Bucket, ADMIN_TOKEN: "admin", RUNNER_TOKEN: "runner", ASSETS: {} as Fetcher };
+function environment(database = new MemoryJobs(), wakeQueue?: Queue): AdjudicationEnv {
+  return { CONTROL_DB: database as unknown as D1Database, DATASET_DB: { prepare: (sql: string) => new MemoryDatasetStatement(sql) } as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: {} as R2Bucket, ADMIN_TOKEN: "admin", RUNNER_TOKEN: "runner", ASSETS: {} as Fetcher, video_semantic_extractor_runner_wake: wakeQueue as AdjudicationEnv["video_semantic_extractor_runner_wake"] };
 }
 const request = (path: string, payload: unknown, token = "runner", lease?: string) => new Request(`https://internal.test${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(lease ? { "x-job-lease-token": lease } : {}) }, body: JSON.stringify(payload) });
 const get = (path: string, token = "runner") => new Request(`https://internal.test${path}`, { headers: { authorization: `Bearer ${token}` } });
@@ -253,9 +253,13 @@ describe("sampling job lifecycle", () => {
   });
 
   it("supports state-conditional administrator cancellation and retry", async () => {
-    const database = new MemoryJobs(), env = environment(database);
+    const database = new MemoryJobs(), sent: unknown[] = [];
+    const env = environment(database, { send: async (message: unknown) => { sent.push(message); } } as unknown as Queue);
     expect((await handleAdminJobAction(request("/api/internal/v1/sampling-jobs/job_1/cancel", {}, "admin"), env))?.status).toBe(200);
-    expect((await handleAdminJobAction(request("/api/internal/v1/sampling-jobs/job_1/retry", {}, "admin"), env))?.status).toBe(200);
+    const retried = await handleAdminJobAction(request("/api/internal/v1/sampling-jobs/job_1/retry", {}, "admin"), env);
+    expect(retried?.status).toBe(200);
+    expect((await retried!.json() as any).meta.execution_scheduled).toBe(true);
+    expect(sent).toEqual([expect.objectContaining({ job_id: "job_1", job_type: "sampling" })]);
     database.jobs[0].status = "succeeded";
     expect((await handleAdminJobAction(request("/api/internal/v1/sampling-jobs/job_1/cancel", {}, "admin"), env))?.status).toBe(409);
   });

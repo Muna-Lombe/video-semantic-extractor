@@ -99,8 +99,8 @@ class MemoryD1 {
   async batch(statements: MemoryStatement[]) { return Promise.all(statements.map((statement) => statement.run())); }
 }
 
-function environment(controlDatabase = new MemoryD1(), datasetDatabase = new MemoryD1(), artifactBucket: R2Bucket = {} as R2Bucket): AdjudicationEnv {
-  return { CONTROL_DB: controlDatabase as unknown as D1Database, DATASET_DB: datasetDatabase as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: artifactBucket, ADMIN_TOKEN: "admin-secret", ASSETS: {} as Fetcher };
+function environment(controlDatabase = new MemoryD1(), datasetDatabase = new MemoryD1(), artifactBucket: R2Bucket = {} as R2Bucket, wakeQueue?: Queue): AdjudicationEnv {
+  return { CONTROL_DB: controlDatabase as unknown as D1Database, DATASET_DB: datasetDatabase as unknown as D1Database, REVIEW_BUCKET: {} as R2Bucket, INTERNAL_ARTIFACTS_BUCKET: artifactBucket, ADMIN_TOKEN: "admin-secret", ASSETS: {} as Fetcher, video_semantic_extractor_runner_wake: wakeQueue as AdjudicationEnv["video_semantic_extractor_runner_wake"] };
 }
 
 function request(path: string, method = "GET", payload?: unknown, token = "admin-secret") {
@@ -144,6 +144,20 @@ describe("Internals control-plane API", () => {
 
     const listed = await response(request("/api/internal/v1/sampling-jobs"), env);
     expect((await listed.json() as any).data).toContainEqual(expect.objectContaining({ id: payload.data.id, input: expect.objectContaining({ dataset_version_id: versionId, method: "hybrid" }) }));
+  });
+
+  it("notifies the runner only after a sampling job is durable", async () => {
+    const sent: unknown[] = [];
+    const queue = { send: async (message: unknown) => { sent.push(message); } } as unknown as Queue;
+    const env = environment(new MemoryD1(), new MemoryD1(), {} as R2Bucket, queue);
+    const datasetResponse = await response(request("/api/internal/v1/datasets", "POST", { name: "Queued corpus", sources: [{ url: "https://media.example/sample.mp4" }] }), env);
+    const versionId = (await datasetResponse.json() as any).data.initial_version.id;
+
+    const created = await response(request("/api/internal/v1/sampling-jobs", "POST", { dataset_version_id: versionId, method: "interval", interval_seconds: 5 }), env);
+
+    const payload = await created.json() as any;
+    expect(payload.meta.execution_scheduled).toBe(true);
+    expect(sent).toEqual([expect.objectContaining({ job_id: payload.data.id, job_type: "sampling" })]);
   });
 
   it("deduplicates identical requests and rejects idempotency-key reuse", async () => {

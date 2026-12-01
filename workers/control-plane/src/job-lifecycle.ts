@@ -2,6 +2,7 @@
 import type { AdjudicationEnv } from "./types";
 import { expectedFrameSetId, handleArtifactPipeline } from "./artifact-pipeline";
 import { recordIdleRunnerPresence, recordRunnerPresence, runnerAvailabilityAfterJobStatement, RUNNER_PRESENCE_TTL_SECONDS } from "./runner-presence";
+import { wakeRunner } from "./runner-wake";
 
 type JsonRecord = Record<string, unknown>;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -417,7 +418,10 @@ export async function handleAdminJobAction(request: Request, env: AdjudicationEn
   }
   const retried = await env.CONTROL_DB.prepare("UPDATE internal_jobs SET status = 'queued', available_at = NULL, cancellation_requested_at = NULL, cancellation_reason = NULL, cancelled_at = NULL, completed_at = NULL, error_message = NULL, output_json = NULL, retry_requested_at = ?, max_attempts = CASE WHEN max_attempts <= attempt_count THEN attempt_count + 1 ELSE max_attempts END, updated_at = ? WHERE id = ? AND job_type = ? AND status IN ('failed', 'cancelled') RETURNING id")
     .bind(timestamp, timestamp, activeJobId, jobType).first<JsonRecord>();
-  if (retried) return json({ data: { id: jobId, status: "queued" } });
+  if (retried) {
+    const executionScheduled = await wakeRunner(env, { job_id: activeJobId, job_type: jobType, queued_at: timestamp });
+    return json({ data: { id: jobId, status: "queued" }, meta: { execution_scheduled: executionScheduled } });
+  }
   const row = await currentJob(env, activeJobId, jobType);
   return row ? error("invalid_state", "only failed or cancelled jobs can be retried", 409) : error("not_found", "sampling job not found", 404);
 }
